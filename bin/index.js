@@ -295,8 +295,12 @@ function cleanupConflictingGlobalPackages() {
 
 function purgePreviousRtlPatchesFromUtils(utilsCode) {
     let cleaned = utilsCode;
+    const restoreAnchor = (block) => {
+        const hubMatch = block.match(/void\s+loadHubWindowUrl\([^;\n]+\);/);
+        return (hubMatch ? hubMatch[0] : 'void win.loadURL(url);') + '\n    ';
+    };
     // 1. Remove RZ Antigravity RTL with end tag
-    cleaned = cleaned.replace(/\/\* RZ ANTIGRAVITY RTL PATCH \*\/[\s\S]*?\/\* END RZ ANTIGRAVITY RTL PATCH \*\/\s*/g, 'void win.loadURL(url);\n    ');
+    cleaned = cleaned.replace(/\/\* RZ ANTIGRAVITY RTL PATCH \*\/[\s\S]*?\/\* END RZ ANTIGRAVITY RTL PATCH \*\/\s*/g, restoreAnchor);
     // 2. Remove RZ Antigravity RTL without end tag
     cleaned = cleaned.replace(/\/\* RZ ANTIGRAVITY RTL PATCH \*\/[\s\S]*?void win\.loadURL\(url\);/g, 'void win.loadURL(url);');
     // 3. Remove upstream antigravity-rtl patch (starts with /* ANTIGRAVITY RTL PATCH */ and extends to return win;)
@@ -456,9 +460,14 @@ async function patchDesktop(asarPath) {
         const payloadPath = path.join(__dirname, 'payload.js');
         let payload = injectDynamicVersion(fs.readFileSync(payloadPath, 'utf8'));
 
-        const anchor = 'void win.loadURL(url);';
-        if (!utilsCode.includes(anchor)) {
+        const anchorMatch = utilsCode.match(/void\s+(?:win\.loadURL\(url\)|loadHubWindowUrl\([^;\n]+\));/);
+        if (!anchorMatch) {
             throw new Error('Injection anchor not found in dist/utils.js. The app version might be unsupported.');
+        }
+
+        const anchor = anchorMatch[0];
+        if (anchor !== 'void win.loadURL(url);') {
+            payload = payload.replace('void win.loadURL(url);', anchor);
         }
 
         utilsCode = utilsCode.replace(anchor, payload);
