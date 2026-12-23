@@ -84,14 +84,34 @@ function printBanner() {
 
 printBanner();
 
+function getRealUserHome() {
+    if (os.platform() !== 'win32' && process.env.SUDO_USER && process.env.SUDO_USER !== 'root') {
+        const sudoHome = path.join('/home', process.env.SUDO_USER);
+        if (fs.existsSync(sudoHome)) return sudoHome;
+    }
+    return os.homedir();
+}
+
 function getDefaultAppAsarPath() {
     if (os.platform() === 'darwin') {
         return '/Applications/Antigravity.app/Contents/Resources/app.asar';
     } else if (os.platform() === 'win32') {
         return path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Antigravity', 'resources', 'app.asar');
     } else {
-        const linuxDefault = '/opt/Antigravity/resources/app.asar';
-        if (fs.existsSync(linuxDefault)) return linuxDefault;
+        const realHome = getRealUserHome();
+        const linuxCandidates = [
+            '/opt/antigravity-app/resources/app.asar',
+            '/opt/Antigravity/resources/app.asar',
+            '/opt/antigravity/resources/app.asar',
+            '/usr/lib/antigravity-app/resources/app.asar',
+            '/usr/lib/antigravity/resources/app.asar',
+            '/usr/share/antigravity-app/resources/app.asar',
+            '/usr/share/antigravity/resources/app.asar',
+            path.join(realHome, '.local', 'share', 'antigravity-app', 'resources', 'app.asar')
+        ];
+        for (const candidate of linuxCandidates) {
+            if (fs.existsSync(candidate)) return candidate;
+        }
         // WSL fallback: detect Windows Host Antigravity Desktop App (GUI for both Local & WSL Hub)
         try {
             const mntUsers = '/mnt/c/Users';
@@ -102,7 +122,7 @@ function getDefaultAppAsarPath() {
                 }
             }
         } catch (e) {}
-        return linuxDefault;
+        return '/opt/antigravity-app/resources/app.asar';
     }
 }
 
@@ -111,13 +131,27 @@ function getDefaultIdeAppPath() {
         return '/Applications/Antigravity IDE.app/Contents/Resources/app';
     } else if (os.platform() === 'win32') {
         return path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Antigravity IDE', 'resources', 'app');
+    } else {
+        const realHome = getRealUserHome();
+        const linuxCandidates = [
+            '/opt/antigravity-ide/resources/app',
+            '/opt/Antigravity IDE/resources/app',
+            '/usr/lib/antigravity-ide/resources/app',
+            '/usr/share/antigravity-ide/resources/app',
+            path.join(realHome, '.local', 'share', 'antigravity-ide', 'resources', 'app')
+        ];
+        for (const candidate of linuxCandidates) {
+            if (fs.existsSync(candidate)) return candidate;
+        }
+        return '/opt/antigravity-ide/resources/app';
     }
 }
 
 function getVSCodeExtensionPath() {
+    const userHome = getRealUserHome();
     const candidates = [
-        path.join(os.homedir(), '.vscode', 'extensions'),
-        path.join(os.homedir(), '.vscode-insiders', 'extensions')
+        path.join(userHome, '.vscode', 'extensions'),
+        path.join(userHome, '.vscode-insiders', 'extensions')
     ];
     for (const baseDir of candidates) {
         if (!fs.existsSync(baseDir)) continue;
@@ -218,7 +252,7 @@ function getWslTargets() {
             }
         }
     } else if (os.platform() === 'linux') {
-        const uHome = os.homedir();
+        const uHome = getRealUserHome();
         // 1. Antigravity IDE server
         const ideBin = path.join(uHome, '.antigravity-ide-server', 'bin');
         if (fs.existsSync(ideBin)) {
@@ -553,6 +587,11 @@ async function patchExtensionFolder(extDir, { label, preferredPort = 7196 }) {
     } catch (e) {
         spinner.fail('Permission Denied on extension folder.');
         console.error(red('\nSystem Error: ' + e.message));
+        if (os.platform() === 'win32') {
+            console.error(yellow('\nPlease run your terminal as Administrator and try again.\n'));
+        } else {
+            console.error(yellow('\nPlease run this command with sudo.\n'));
+        }
         return false;
     }
 
@@ -1139,7 +1178,7 @@ function getRunningAntigravityProcesses() {
             const out = execSync('tasklist /FI "IMAGENAME eq Antigravity*" /FO CSV /NH', { encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore'] });
             return out.includes('Antigravity');
         } else {
-            const out = execSync('pgrep -i antigravity || true', { encoding: 'utf8' });
+            const out = execSync('pgrep -ix "antigravity|antigravity-app|antigravity-ide" || true', { encoding: 'utf8' });
             return out.trim().length > 0;
         }
     } catch (e) {
@@ -1153,7 +1192,7 @@ function getRunningVSCodeProcesses() {
             const out = execSync('tasklist /FI "IMAGENAME eq Code.exe" /FO CSV /NH', { encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore'] });
             return out.includes('Code.exe');
         } else {
-            const out = execSync('pgrep -i "Code" || true', { encoding: 'utf8' });
+            const out = execSync('pgrep -ix "code|code-insiders" || true', { encoding: 'utf8' });
             return out.trim().length > 0;
         }
     } catch (e) {
